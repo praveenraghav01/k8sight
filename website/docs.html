@@ -1036,6 +1036,19 @@ export GOOGLE_CLIENT_SECRET='GOCSPX-...'</code></pre>
       <h2>Release notes</h2>
       <div class="tagline">What's new in each version. Installers for every release are on the <a href="https://github.com/praveenraghav01/k8sight/releases" target="_blank" rel="noopener">Releases</a> page.</div>
 
+      <h3>v1.8.0 <span class="rel-date">Dec 13, 2026</span>: Split screen &amp; tabs in windows</h3>
+      <p>Work on more than one thing at once. Split the window into side-by-side groups of tabs, or move a tab into its own window. Nodes show live usage, and details, drawers and log panels can sit on the right or at the bottom.</p>
+      <ul>
+        <li><strong>Split screen</strong>: open pages as tabs and arrange them in up to four side-by-side groups. Drag a tab onto another group or a pane edge, press <kbd>⌘\</kbd> / <kbd>Ctrl+\</kbd>, or middle-click / ⌘-click a sidebar item to open it beside the current group. Each tab keeps its own history, namespace filter and selection, and the layout is restored on the next launch.</li>
+        <li><strong>Tabs in windows</strong>: right-click a tab and choose <strong>Open in new window</strong>, or drag it out of the window. Tab windows follow the main window's cluster and are restored with the app. <strong>Window &rarr; Cascade Windows</strong> stacks every window, and <kbd>⌘W</kbd> closes the current tab, or the window when it's the last one.</li>
+        <li><strong>Live node usage</strong>: CPU, memory and disk meters on the Nodes table, plus taint and server-type columns. Node details list every label and taint. Usage comes from Prometheus when it's available and from the Metrics API otherwise.</li>
+        <li><strong>Panels where you want them</strong>: node details, resource drawers and pod logs can sit on the right or at the bottom, and you can resize them by dragging or with the arrow keys. Helm releases, Access Control YAML and custom resources share the same resizable bottom panel. The cluster overview's KPI cards are more compact.</li>
+        <li><strong>SOCKS proxy fix</strong>: clusters reached through a kubeconfig <code>proxy-url: socks5://&hellip;</code> work again when the API server URL has no port, which is common with EKS.</li>
+        <li><strong>Dependency security</strong>: non-breaking upgrades including Electron 44.11.4, express, undici and the MCP SDK, plus patched <code>ws</code> and <code>cross-spawn</code>. <code>npm audit</code> reports no production vulnerabilities.</li>
+      </ul>
+      <p>Thanks to @kotov228, @ivo100 and @joshua-nixon for their contributions.</p>
+      <p><a href="https://github.com/praveenraghav01/k8sight/releases/tag/v1.8.0" target="_blank" rel="noopener">Release on GitHub &#8599;</a></p>
+
       <h3>v1.7.1 <span class="rel-date">Oct 15, 2026</span>: Security hardening</h3>
       <p>A security-review release for the local backend: the local API now needs a token, MCP access is restricted and redacted, sensitive data is scrubbed before it reaches the model or agents, credential files are locked down, and bundled downloads are verified.</p>
       <ul>
