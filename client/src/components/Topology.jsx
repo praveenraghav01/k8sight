@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import axios from 'axios';
 import Icon from './Icons';
 import Loader from './Loader';
+import SearchBox, { matchesQuery } from './SearchBox';
 
 const NODE_W = 190;
 const NODE_H = 54;
@@ -67,6 +68,8 @@ export default function Topology({ namespaces = [], refreshSignal = 0 }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 40, y: 40 });
   const [cats, setCats] = useState({ network: true, storage: true, config: true, rbac: true });
+  // Search highlights matching resources and dims the rest, keeping the graph's shape.
+  const [query, setQuery] = useState('');
   const dragRef = useRef(null);
   const [dragging, setDragging] = useState(false);
 
@@ -243,6 +246,7 @@ export default function Topology({ namespaces = [], refreshSignal = 0 }) {
           Topology
         </h2>
         <div className="resource-controls">
+          <SearchBox value={query} onChange={setQuery} placeholder="Find in graph…" width={200} />
           <select
             className="nav-context-selector"
             style={{ width: 200 }}
@@ -299,7 +303,7 @@ export default function Topology({ namespaces = [], refreshSignal = 0 }) {
               {links.map((l, i) => (
                 <path
                   key={i}
-                  className="topo-edge"
+                  className={`topo-edge${query ? ' topo-dim' : ''}`}
                   d={edgePath(l)}
                   style={{ stroke: EDGE_COLOR[l.type] || '#6e7681' }}
                   strokeDasharray={l.type === 'owns' ? '' : '5 4'}
@@ -309,7 +313,7 @@ export default function Topology({ namespaces = [], refreshSignal = 0 }) {
               {positioned.map(n => {
                 const color = KIND_COLOR[n.kind] || '#58a6ff';
                 return (
-                  <foreignObject key={n.id} x={n.x} y={n.y} width={NODE_W} height={NODE_H}>
+                  <foreignObject key={n.id} x={n.x} y={n.y} width={NODE_W} height={NODE_H} className={query && !matchesQuery(query, n.name, n.kind) ? 'topo-dim' : undefined}>
                     <div className="topo-node-card" title={`${n.kind}: ${n.name}`}>
                       <div className="tn-icon" style={{ background: color + '26', color }}>
                         <Icon name={KIND_ICON[n.kind] || 'box'} size={18} />

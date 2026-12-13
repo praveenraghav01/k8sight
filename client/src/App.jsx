@@ -32,6 +32,7 @@ import Preferences from './components/Preferences';
 import ClusterRail from './components/ClusterRail';
 import Workspace from './components/Workspace';
 import Icon from './components/Icons';
+import GlobalSearch from './components/GlobalSearch';
 import { useToast } from './components/Toast';
 import {
   reduce as reduceWorkspace, initialWorkspace, newTab, focusedGroup, focusedTab, activeTab,
@@ -89,6 +90,7 @@ function App() {
   const [forceConfigModal, setForceConfigModal] = useState(false);
   const [namespaces, setNamespaces] = useState([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [resourceSnapshots, setResourceSnapshots] = useState({});
   const snapshotsRef = useRef(resourceSnapshots);
   snapshotsRef.current = resourceSnapshots;
@@ -462,6 +464,18 @@ function App() {
     const onKey = (e) => {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); setPaletteOpen((o) => !o); return; }
+      // ⌘/ or Ctrl+/: search the whole cluster.
+      if (mod && e.code === 'Slash') { e.preventDefault(); setPaletteOpen(false); setSearchOpen((o) => !o); return; }
+      // "/" (not while typing): focus the search of the view you're working in,
+      // or open the cluster search when that view has none.
+      const t = e.target;
+      const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest?.('.xterm, .monaco-editor'));
+      if (e.key === '/' && !mod && !e.altKey && !typing) {
+        const box = document.querySelector('.ws-pane[data-focused="true"] .cached-view-slot:not([hidden]) [data-view-search]');
+        e.preventDefault();
+        if (box) { box.focus(); box.select?.(); } else setSearchOpen(true);
+        return;
+      }
       if (TAB_WINDOW) return; // one tab per window: nothing to split
       // Not inside a pod shell: there Ctrl+\ is the terminal's quit signal.
       if (mod && e.code === 'Backslash' && !e.target?.closest?.('.xterm')) {
@@ -722,6 +736,17 @@ function App() {
   const showView = (view, sub) => dispatch({ type: 'navigate', view, sub });
   const openBeside = (view, sub) => dispatch({ type: 'openTab', view, sub, beside: true });
 
+  // Open a global-search result: in the tab you're working in, or beside it.
+  // Lists select the resource and open its drawer; a node opens Nodes on it;
+  // a namespace opens its Pods; a Helm release opens Helm filtered to it.
+  const openSearchResult = (e, mode) => {
+    const target = e.type === 'node' ? { view: 'nodes', focusNode: e.name }
+      : e.type === 'namespace' ? { view: 'pod', namespaces: [e.name] }
+      : e.type === 'helm' ? { view: 'helm', sub: { helm: e.name } }
+      : { view: e.type, namespaces: [e.namespace || 'all'], focusResource: { type: e.type, namespace: e.namespace, name: e.name } };
+    dispatch(mode === 'beside' ? { type: 'openTab', beside: true, ...target } : { type: 'navigate', ...target });
+  };
+
   // ---- gate: what to render before the app is ready ----
   const showConfigModal = configChecked && !serverUnreachable && (!configStatus.loaded || forceConfigModal);
   const checkingAuth = configStatus.loaded && !forceConfigModal && (!authState.checked || autoRecovering);
@@ -751,7 +776,7 @@ function App() {
     if (viewType === 'nodes') return <Nodes active={visible} focusNode={tab.focusNode} onFocusHandled={() => dispatch({ type: 'patchTab', tabId: tab.id, patch: { focusNode: null } })} onNavigate={nav} refreshSignal={refreshSignal} />;
     if (viewType === 'namespaces') return <Namespaces onNavigate={nav} onNamespaceDeleted={handleNamespaceDeleted} refreshSignal={refreshSignal} />;
     if (viewType === 'topology') return <Topology namespaces={namespaces} refreshSignal={refreshSignal} />;
-    if (viewType === 'helm') return <Helm refreshSignal={refreshSignal} />;
+    if (viewType === 'helm') return <Helm refreshSignal={refreshSignal} query={tab.sub?.helm || ''} onQueryChange={(q) => dispatch({ type: 'patchTab', tabId: tab.id, patch: { sub: { ...tab.sub, helm: q } } })} />;
     if (viewType === 'customResources') return <CustomResourceDetail selection={tab.sub?.customResources || null} onSelect={(sel) => go('customResources', { sub: { customResources: sel } })} refreshSignal={refreshSignal} />;
     if (viewType === 'accessControl') return <AccessControl onNavigate={nav} refreshSignal={refreshSignal} />;
     if (viewType === 'security') return <SecurityCenter namespaces={namespaces} onNavigate={nav} view={subView('security')} onViewChange={setSub('security')} refreshSignal={refreshSignal} />;
@@ -815,6 +840,7 @@ function App() {
 
   // Commands the palette offers for the layout itself.
   const viewCommands = [
+    { id: 'view:search', label: 'Search the cluster', icon: 'search', hint: '⌘/', run: () => setSearchOpen(true) },
     { id: 'view:split', label: 'View: Split', icon: 'splitView', hint: '⌘\\', disabled: workspace.groups.length >= MAX_GROUPS, run: () => dispatch({ type: 'split' }) },
     { id: 'view:focus-next', label: 'View: Focus next group', icon: 'arrowRight', hint: '⇧⌘\\', run: () => dispatch({ type: 'focusNext' }) },
     { id: 'view:new-tab', label: 'View: New tab', icon: 'plus', run: () => dispatch({ type: 'openTab', view: 'overview' }) },
@@ -849,7 +875,13 @@ function App() {
               <span className="tabwin-title-label">{tabLabel(fTab)}</span>
               {currentContext && <span className="tabwin-title-ctx">{currentContext}</span>}
             </div>
-          ) : null}
+          ) : (
+            <button type="button" className="gs-trigger" onClick={() => setSearchOpen(true)} title="Search the cluster (⌘/)">
+              <Icon name="search" size={14} />
+              <span>Search the cluster…</span>
+              <kbd>⌘/</kbd>
+            </button>
+          )}
           actions={TAB_WINDOW && mainWindowOpen ? (
             <button type="button" className="tabwin-demote" onClick={demoteTab} title="Put this tab back in the main window and close this window">
               <Icon name="demoteTab" size={14} /> Demote as Tab
@@ -1008,6 +1040,16 @@ function App() {
         // A modal (config / auth / server error) is overlaid above; keep a
         // neutral backdrop underneath it.
         <div className="loading-state" />
+      )}
+
+      {authOk && (
+        <GlobalSearch
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          contextKey={currentContext}
+          onOpen={openSearchResult}
+          allowBeside={!TAB_WINDOW}
+        />
       )}
 
       {authOk && (

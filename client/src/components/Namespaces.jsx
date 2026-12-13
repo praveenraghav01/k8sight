@@ -85,7 +85,7 @@ export default function Namespaces({ onNavigate, onNamespaceDeleted, refreshSign
         </div>
         <div className="resource-controls">
           <div className="search-box">
-            <input
+            <input data-view-search
               type="text"
               placeholder="Search namespaces..."
               value={search}

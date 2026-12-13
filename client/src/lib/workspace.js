@@ -187,7 +187,7 @@ export function reduce(s, a) {
     // Open a new tab: in a given group, in the focused group, or "beside" the
     // focused group (making a group on the right when there is only one).
     case 'openTab': {
-      const t = newTab(a.view, { sub: a.sub, namespaces: a.namespaces, search: a.search });
+      const t = { ...newTab(a.view, { sub: a.sub, namespaces: a.namespaces, search: a.search }), focusResource: a.focusResource || null, focusNode: a.focusNode || null };
       let state = s;
       let gid = a.groupId || s.focus;
       if (a.beside) {

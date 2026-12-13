@@ -184,7 +184,7 @@ export default function SecurityCenter({ namespaces = [], onNavigate, view, onVi
           </select>
           <div className="sec-search">
             <Icon name="search" size={14} />
-            <input placeholder={`Search ${tab}…`} value={q} onChange={(e) => setQ(e.target.value)} />
+            <input data-view-search placeholder={`Search ${tab}…`} value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <span className="sec-count">{count} items</span>
         </div>

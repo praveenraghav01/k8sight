@@ -81,7 +81,7 @@ export default function CustomResources() {
         </div>
         <div className="resource-controls">
           <div className="search-box">
-            <input
+            <input data-view-search
               type="text"
               placeholder="Search by kind or group..."
               value={searchQuery}

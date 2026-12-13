@@ -560,7 +560,7 @@ export default function CostsCenter({ view, onViewChange, refreshSignal = 0, con
                     <h2>{TABS.find(([key]) => key === tab)?.[1] || 'Allocations'}</h2>
                     <span>{allocations.length} allocations · {WINDOWS.find(([value]) => value === window)?.[1]?.toLowerCase()}</span>
                   </div>
-                  <label className="cost-search"><Icon name="search" size={14} /><input placeholder={`Filter ${tab}…`} value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+                  <label className="cost-search"><Icon name="search" size={14} /><input data-view-search placeholder={`Filter ${tab}…`} value={query} onChange={(e) => setQuery(e.target.value)} /></label>
                 </div>
                 <AllocationTable rows={visibleRows} />
               </>

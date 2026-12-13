@@ -58,8 +58,13 @@ export function tabLabel(tab) {
   return base;
 }
 
-// Shown under the label on hover: the namespaces the tab is filtered to.
+// Pages that pick their own scope (or none); a tab on one of these doesn't
+// show the namespace filter it may still carry from an earlier page.
+const OWN_SCOPE = new Set(['cluster', 'nodes', 'namespaces', 'helm', 'customResources', 'accessControl', 'topology', 'argocd', 'flux', 'flagger', 'security', 'costs', 'preferences']);
+
+// Shown next to the label: the namespaces the tab is filtered to.
 export function tabScope(tab) {
+  if (OWN_SCOPE.has(tab.view)) return '';
   const ns = (tab.namespaces || []).filter((n) => n !== 'all');
   return ns.length ? ns.join(', ') : '';
 }
