@@ -31,8 +31,9 @@ import { createMetricResponseCache } from './lib/metric-response-cache.mjs';
 import { searchCharts, chartVersions } from './lib/artifacthub.mjs';
 import { detectForeignTrivy } from './lib/trivy-detect.mjs';
 import { tokenHelperPath } from './lib/resource-path.mjs';
-import { newToken, presentedToken, scopeFor, hostAllowed, authorize } from './lib/local-auth.mjs';
+import { newToken, presentedToken, scopeFor, hostAllowed, authorize, isGuardedPath, normalizeApiPath } from './lib/local-auth.mjs';
 import { redactApiResponse } from './lib/redact.mjs';
+import { sanitizeText } from './lib/scrub.mjs';
 import { writePrivateFile, hardenAppFiles } from './lib/secure-fs.mjs';
 
 // node-pty powers the pod terminal (a real PTY bridged to `kubectl exec`). Load
@@ -50,6 +51,10 @@ try {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
+// Match routes case-sensitively. Express 4 ignores case by default, so
+// `/API/exec` reached the `/api/exec` handler while the token guard (which
+// checks the path) let it through. Must be set before the first route/use.
+app.set('case sensitive routing', true);
 const requestContext = new AsyncLocalStorage();
 // Backend port (3001). In dev, Vite (3000) proxies /api and /ws here; in the
 // Docker image this same server also serves the built UI. Map it at runtime
@@ -185,7 +190,7 @@ const isAllowedOrigin = (origin, host) => {
 // Guard the API and MCP surface. Static assets (the built UI) are intentionally
 // not guarded — they carry no cluster capability.
 app.use((req, res, next) => {
-  if (!req.path.startsWith('/api') && !req.path.startsWith('/mcp')) return next();
+  if (!isGuardedPath(req.path)) return next();
   if (isAllowedOrigin(req.headers.origin, req.headers.host)) return next();
   return res.status(403).json({ error: 'Cross-origin request rejected' });
 });
@@ -230,7 +235,7 @@ app.use('/api', apiLimiter);
 app.use('/mcp', apiLimiter);
 
 app.use((req, res, next) => {
-  if (!req.path.startsWith('/api') && !req.path.startsWith('/mcp')) return next();
+  if (!isGuardedPath(req.path)) return next();
   const scope = scopeFor(presentedToken(req.headers, req.originalUrl), tokens());
   const verdict = authorize({ scope, method: req.method, path: req.path, mcpAllowWrite });
   if (!verdict.ok) {
@@ -242,12 +247,25 @@ app.use((req, res, next) => {
   req.authScope = scope;
   if (scope === 'mcp' && !mcpAllowSecrets && req.method === 'GET') {
     const json = res.json.bind(res);
-    res.json = (body) => json(redactApiResponse(req.path, body));
+    res.json = (body) => json(redactApiResponse(normalizeApiPath(req.path), body));
   }
   return next();
 });
 
 app.use(express.json());
+
+// Route parameters are passed to kubectl and helm as arguments. Refuse values
+// that kubectl would read as a flag (a leading "-", e.g. `--kubeconfig=…`),
+// that select several types or objects (","), or that carry whitespace or
+// control characters. A lone "-" is the UI's "no namespace" marker.
+const K8S_NAMESPACE = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/;
+const SAFE_ROUTE_PARAM = /^[A-Za-z0-9_.:@][A-Za-z0-9_.:@-]{0,252}$/;
+for (const param of ['namespace', 'name', 'kind', 'kindKey', 'pod', 'group', 'version', 'plural', 'resourceType', 'id']) {
+  app.param(param, (req, res, next, value) => (
+    value === '-' || SAFE_ROUTE_PARAM.test(String(value))
+      ? next()
+      : res.status(400).json({ error: `Invalid ${param}` })));
+}
 
 // Keep the selected Kubernetes context stable for the full lifetime of each
 // request, including helpers that form cache keys after an await.
@@ -556,6 +574,11 @@ app.post('/api/config/load', (req, res) => {
   }
 
   if (loadKubeConfig(filePath)) {
+    // kubectl and helm are run with only --context, so they would still read the
+    // default kubeconfig; a same-named context there would point at another
+    // cluster. Point child processes (and reloads) at the file the user loaded.
+    process.env.KUBECONFIG = path.resolve(filePath);
+    cache.clear();
     res.json({
       success: true,
       currentContext,
@@ -1061,7 +1084,9 @@ app.post('/api/ai-agents/launch-external', (req, res) => {
     fs.writeFileSync(kubeconfigPath, kubeConfig.exportConfig(), { mode: 0o600 });
 
     const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-    const launch = prompt ? `${command} ${shq(prompt)}` : command;
+    // Cluster-derived text: strip control characters before it goes in the script.
+    const cleanPrompt = sanitizeText(String(prompt || ''));
+    const launch = cleanPrompt ? `${command} ${shq(cleanPrompt)}` : command;
     // A small launcher script: pin the kubeconfig, print a banner, run the agent,
     // then keep the shell open so its output stays visible.
     const script = path.join(os.tmpdir(), `km-agent-${randomUUID()}.sh`);
@@ -2439,9 +2464,18 @@ app.get('/api/customresources', async (req, res) => {
   }
 });
 
+// A custom resource type, as kubectl's `<plural>.<version>.<group>`. Each part
+// must be a plain Kubernetes name so the joined string is exactly one type.
+const CR_GROUP = /^[a-z0-9](?:[-a-z0-9.]{0,251}[a-z0-9])?$/;
+const CR_VERSION = /^v[0-9]+[a-z0-9]{0,30}$/;
+const CR_PLURAL = /^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$/;
+const CR_NAME = /^[A-Za-z0-9](?:[-A-Za-z0-9_.:@]{0,251}[A-Za-z0-9])?$/;
+const isCrType = ({ group, version, plural }) => CR_GROUP.test(group) && CR_VERSION.test(version) && CR_PLURAL.test(plural);
+
 app.get('/api/customresources/:group/:version/:plural', async (req, res) => {
   try {
     const { group, version, plural } = req.params;
+    if (!isCrType(req.params)) return res.status(400).json({ error: 'Invalid custom resource type', items: [] });
     const cacheKey = getCacheKey('cr-instances', { group, version, plural });
 
     const cachedData = getCache(cacheKey);
@@ -2478,6 +2512,8 @@ app.get('/api/customresource/:group/:version/:plural/:name', async (req, res) =>
     if (!kubeConfig) return res.status(400).json({ error: 'No kubeconfig loaded' });
     const { group, version, plural, name } = req.params;
     const namespace = req.query.namespace;
+    if (!isCrType(req.params) || !CR_NAME.test(name)) return res.status(400).json({ error: 'Invalid custom resource' });
+    if (namespace && namespace !== '-' && !K8S_NAMESPACE.test(String(namespace))) return res.status(400).json({ error: 'Invalid namespace' });
 
     const args = kctl('get', `${plural}.${version}.${group}`, name);
     if (namespace && namespace !== '-') args.push('-n', namespace);
@@ -5595,18 +5631,22 @@ wss.on('connection', async (browserWs, req) => {
       cleanup = () => { try { fs.unlinkSync(tmp); } catch { /* ignore */ } };
     } catch { /* fall back to the default kubeconfig path */ }
 
+    // The optional seed prompt is built from cluster text (events, conditions),
+    // so it must never be typed into the shell: control characters such as
+    // Ctrl-C would be interpreted by the terminal and could run what follows.
+    // Hand it over in an environment variable and type only a fixed command
+    // line that references it.
+    const prompt = sanitizeText(url.searchParams.get('prompt') || '');
     const shell = process.env.SHELL || '/bin/bash';
     try {
-      term = pty.spawn(shell, ['-l'], { name: 'xterm-256color', cols: 80, rows: 24, cwd: process.env.HOME || '/', env: { ...process.env, KUBECONFIG: kubeconfigPath, KUBE_CONTEXT: currentContext || '' } });
+      term = pty.spawn(shell, ['-l'], { name: 'xterm-256color', cols: 80, rows: 24, cwd: process.env.HOME || '/', env: { ...process.env, KUBECONFIG: kubeconfigPath, KUBE_CONTEXT: currentContext || '', ...(prompt ? { K8SIGHT_AGENT_PROMPT: prompt } : {}) } });
     } catch (err) {
       send(`\r\n\x1b[31mFailed to start terminal: ${err.message}\x1b[0m\r\n`);
       browserWs.close();
       return;
     }
     // Once the shell is ready, launch the agent (with an optional seed prompt).
-    const prompt = url.searchParams.get('prompt');
-    const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-    const launch = prompt ? `${command} ${shq(prompt)}\r` : `${command}\r`;
+    const launch = prompt ? `${command} "$K8SIGHT_AGENT_PROMPT"\r` : `${command}\r`;
     setTimeout(() => { try { term.write(launch); } catch { /* ignore */ } }, 700);
   } else {
     const nodeName = url.searchParams.get('node');

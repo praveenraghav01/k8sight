@@ -41,9 +41,17 @@ const call = async (method, p, { token, host, body, origin } = {}) => {
 before(async () => {
   port = await freePort();
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'k8sight-auth-test-'));
+  // An unreachable cluster, so routes that shell out to kubectl can be tested
+  // outside demo mode (demo requests never reach kubectl).
+  fs.writeFileSync(path.join(home, 'offline-kubeconfig'), [
+    'apiVersion: v1', 'kind: Config', 'current-context: offline',
+    'clusters: [{name: offline, cluster: {server: "https://127.0.0.1:9"}}]',
+    'users: [{name: offline, user: {token: x}}]',
+    'contexts: [{name: offline, context: {cluster: offline, user: offline}}]', '',
+  ].join('\n'));
   proc = spawn(process.execPath, ['server.js'], {
     cwd: root,
-    env: { ...process.env, HOME: home, KUBECONFIG: path.join(home, 'missing-kubeconfig'), K8SIGHT_PORT: String(port), K8SIGHT_API_TOKEN: UI, HOST: '127.0.0.1' },
+    env: { ...process.env, HOME: home, KUBECONFIG: path.join(home, 'offline-kubeconfig'), K8SIGHT_PORT: String(port), K8SIGHT_API_TOKEN: UI, HOST: '127.0.0.1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   for (let i = 0; i < 100; i++) {
@@ -64,6 +72,39 @@ test('no token: API, MCP and cluster writes are refused', async () => {
   assert.equal((await call('POST', '/api/scale/shop/deployment/frontend', { body: { replicas: 0 } })).status, 401);
   assert.equal((await call('POST', '/api/ai-agents/launch-external', { body: { agentId: 'x', command: 'id' } })).status, 401);
   assert.equal((await call('POST', '/mcp', { body: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } })).status, 401);
+});
+
+// GHSA-7qph-xh7r-55r9: changing the case of the path must not skip the token.
+test('mixed-case and double-slash paths still need a token', async () => {
+  for (const [method, p] of [['GET', '/API/version'], ['GET', '/Api/settings'], ['GET', '//api/settings'], ['GET', '/API/mcp/info'],
+    ['POST', '/API/exec'], ['POST', '/API/config/load'], ['POST', '/MCP']]) {
+    const r = await call(method, p, { host: 'localhost' });
+    assert.equal(r.status, 401, `${method} ${p}`);
+  }
+  // With a token, mixed case no longer reaches the handler at all.
+  assert.notEqual((await call('GET', '/API/settings', { token: UI })).text.includes('mcpToken'), true);
+  assert.equal((await call('POST', '/API/exec/shop/x', { token: mcpToken, body: { command: 'id' } })).status, 403);
+});
+
+test('route values that kubectl would read as flags or type lists are refused', async () => {
+  assert.equal((await call('POST', '/api/config/context', { token: UI, body: { contextName: 'offline' } })).status, 200);
+  try {
+    for (const p of [
+    '/api/customresource/apps/v1/deployments/--kubeconfig=%2Ftmp%2Fx',
+    '/api/customresource/apps/v1/secrets,deployments/-A',
+    '/api/customresource/apps/v1/deployments/x?namespace=--kubeconfig=/tmp/x',
+    '/api/customresources/apps/v1/secrets,deployments',
+    '/api/yaml/--kubeconfig=x/deployment/web',
+    ]) {
+      const r = await call('GET', p, { token: mcpToken });
+      assert.equal(r.status, 400, p);
+      assert.match(r.text, /Invalid/, p);
+    }
+    // A well-formed request gets past validation (and then fails to reach the cluster).
+    assert.doesNotMatch((await call('GET', '/api/customresource/apps/v1/deployments/web?namespace=shop', { token: mcpToken })).text, /Invalid/);
+  } finally {
+    await call('POST', '/api/config/context', { token: UI, body: { contextName: 'demo-cluster' } });
+  }
 });
 
 test('DNS rebinding: a foreign Host is refused even with a matching Origin', async () => {

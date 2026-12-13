@@ -2,7 +2,7 @@
 // MCP redaction rules (lib/redact.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { presentedToken, scopeFor, hostAllowed, authorize } from '../lib/local-auth.mjs';
+import { presentedToken, scopeFor, hostAllowed, authorize, isGuardedPath, normalizeApiPath } from '../lib/local-auth.mjs';
 import { redactSecretObject, redactSecretYaml, redactHelmValues, redactApiResponse, REDACTED } from '../lib/redact.mjs';
 
 const tokens = { uiToken: 'u'.repeat(64), mcpToken: 'm'.repeat(64) };
@@ -89,4 +89,44 @@ test('redactApiResponse routes by endpoint', () => {
   assert.ok(!redactApiResponse('/api/yaml/ns/secret/s', { yaml: 'kind: Secret\ndata: {k: c2VjcmV0}\n' }).yaml.includes('c2VjcmV0'));
   assert.ok(!redactApiResponse('/api/helm/releases/ns/r/values', { yaml: 'password: x1\n' }).yaml.includes('x1'));
   assert.deepEqual(redactApiResponse('/api/events/all', { events: [1] }), { events: [1] });
+});
+
+// GHSA-7qph-xh7r-55r9: Express routes ignore case and repeated slashes, so the
+// policy must too, or `/API/exec` slips past it.
+test('path checks ignore case and repeated slashes', () => {
+  assert.ok(isGuardedPath('/API/exec'));
+  assert.ok(isGuardedPath('/Mcp'));
+  assert.ok(isGuardedPath('//api/version'));
+  assert.ok(isGuardedPath('/WS/exec'));
+  assert.ok(!isGuardedPath('/assets/index.js'));
+  assert.equal(normalizeApiPath('//API//Config/Load'), '/api/config/load');
+  for (const p of ['/API/exec/ns/pod', '/Api/Config/Load', '/api/MCP/config', '//api/exec', '/API/ai-agents/launch-external']) {
+    assert.equal(authorize({ scope: 'mcp', method: 'POST', path: p, mcpAllowWrite: true }).status, 403, p);
+  }
+  assert.equal(authorize({ scope: null, method: 'GET', path: '/API/settings' }).status, 401);
+});
+
+test('MCP redaction: custom resource YAML, env values and mixed-case paths', () => {
+  const list = 'apiVersion: v1\nkind: List\nitems:\n- kind: Secret\n  metadata: {name: a}\n  data: {k: c2VjcmV0}\n';
+  for (const p of ['/api/customresource/apps/v1/x/y', '/API/CustomResource/apps/v1/x/y']) {
+    assert.ok(!redactApiResponse(p, { yaml: list }).yaml.includes('c2VjcmV0'), p);
+  }
+  assert.equal(redactApiResponse('/API/Resource/ns/Secret/s', secret).data.k, REDACTED);
+
+  const deploy = {
+    kind: 'Deployment',
+    metadata: { name: 'd', annotations: { 'kubectl.kubernetes.io/last-applied-configuration': JSON.stringify({ spec: { template: { spec: { containers: [{ env: [{ name: 'DB_PASSWORD', value: 'hunter2' }] }] } } } }) } },
+    spec: { template: { spec: { containers: [{ name: 'c', env: [{ name: 'DB_PASSWORD', value: 'hunter2' }, { name: 'LOG_LEVEL', value: 'info' }] }] } } },
+  };
+  const out = redactApiResponse('/api/resource/ns/Deployment/d', deploy);
+  assert.ok(!JSON.stringify(out).includes('hunter2'));
+  assert.equal(out.spec.template.spec.containers[0].env[1].value, 'info');
+  assert.ok(!redactApiResponse('/api/yaml/ns/deployment/d', { yaml: 'kind: Pod\nspec:\n  containers:\n  - env:\n    - {name: API_TOKEN, value: abc123}\n' }).yaml.includes('abc123'));
+
+  const values = redactApiResponse('/api/helm/releases/ns/r/values', { yaml: 'env:\n- name: DB_PASSWORD\n  value: hunter2\n- name: MODE\n  value: prod\n' }).yaml;
+  assert.ok(!values.includes('hunter2'));
+  assert.ok(values.includes('prod'));
+
+  const plain = 'kind: ConfigMap\ndata:\n  a: b\n';
+  assert.equal(redactApiResponse('/api/yaml/ns/configmap/c', { yaml: plain }).yaml, plain, 'untouched when nothing to mask');
 });
