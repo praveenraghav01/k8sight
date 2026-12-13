@@ -30,11 +30,17 @@ A native desktop app (macOS · Windows · Linux), plus a Docker image, for brows
 - Live cluster dashboard: node/pod health, workload charts, capacity.
 - **Costs**: optional OpenCost/Kubecost allocations for namespaces, workloads, and nodes over the last 24 hours, 7 or 30 days, or month to date: totals and idle cost, a stacked **cost over time** chart by namespace (hover a bar for its breakdown), and a per-resource table. Detects the provider Service automatically or uses per-context settings saved locally. When no provider is found, Costs recommends a low-footprint OpenCost Collector install that does not need a separate Prometheus or OpenCost UI.
 - Every workload type (Pods, Deployments, StatefulSets, DaemonSets, Services, …) with live CPU/memory, per-container status, and cross-links (namespace → node → pod → owner).
+- **Nodes** with live CPU, memory and disk meters, taints and instance type, and every label and taint in the node details.
 - Interactive pan/zoom topology graph and a lazy-loaded Custom Resource tree.
 - **Helm**: releases with their values and rendered manifests, plus search [Artifact Hub](https://artifacthub.io) and install or upgrade charts from the UI. The desktop app ships its own `helm`, so there's nothing extra to install.
 - Sortable resource tables: click any column header to sort by value (CPU, memory, age, restarts, capacity), ascending → descending → off.
 - Background auto-refresh that updates data in place: no loader flash, and your selection, active tab, search, scroll and topology pan/zoom are preserved.
 - Command palette (⌘K), native title bar with back/forward history, light & dark themes.
+
+**Work side by side**
+- **Split screen**: open pages as tabs and arrange them in up to four side-by-side groups. Drag a tab onto another group or a pane edge, press ⌘\ (Ctrl+\), or middle-click / ⌘-click a sidebar item to open it beside the current group. Each tab keeps its own history, namespace filter and selection, and the layout is restored on the next launch.
+- **Tabs in windows**: move any tab into its own window (right-click → **Open in new window**, or drag it out), for example onto a second monitor. Tab windows follow the main window's cluster and come back when the app restarts; **Window → Cascade Windows** tidies them up.
+- Detail drawers, node details and pod logs sit on the right or at the bottom, whichever suits your screen, and resize by dragging or with the arrow keys.
 
 **Stays up to date**
 - The desktop app checks GitHub Releases on launch, downloads a new version in the background and asks to restart. Turn it off, or check manually, in **Preferences → General** (or the app menu).
@@ -43,11 +49,11 @@ A native desktop app (macOS · Windows · Linux), plus a Docker image, for brows
 - Edit and apply YAML; per-row Scale, Rollout restart, and Delete (two-step confirm).
 - Pro log viewer: timestamps, per-container or merged streams, regex search, tail size, download.
 - Interactive shell: a real TTY into pods (`kubectl exec -it` over WebSocket).
-- Port-forward a Service to `localhost`, and a multi-tab bottom panel for logs/terminal/YAML.
+- Port-forward a Service to `localhost`, and a resizable panel with tabs for logs, terminal and YAML.
 
 **Cloud clusters, no CLI**
 - One-click **AWS EKS** (SSO, access keys, or assume-role), **Azure AKS** (system browser or `az`), and **Google GKE** (your existing `gcloud` login, browser OAuth, or a service-account key): discover clusters across accounts / subscriptions / projects and merge them into your kubeconfig. Bundled token helpers authenticate at runtime, so *using* imported clusters needs no `aws`/`az`/`gcloud`/`kubelogin`/`gke-gcloud-auth-plugin`.
-- On-prem, kind/minikube and any other context work straight from your existing kubeconfig.
+- On-prem, kind/minikube and any other context work straight from your existing kubeconfig, including clusters reached through a SOCKS proxy (`proxy-url: socks5://…`).
 
 **Security Center**
 - Scan running images for CVEs, audit configuration and RBAC risk, and find exposed secrets: reading **Trivy Operator** reports or a **bundled Trivy** binary, so you can scan with nothing installed in-cluster.
@@ -156,7 +162,8 @@ For a single-port production run: `npm run build && npm start`, then open the **
 2. **Pick a context**: the searchable sidebar selector switches clusters; pin favourites to the left rail.
 3. **Add a cloud cluster**: the **+** button → **AWS**, **Azure**, or **GKE** discovers and merges clusters into your kubeconfig.
 4. **Click a row**: opens the detail drawer (with live pod metric graphs); the **⋮** menu has Details, Logs, Terminal, Edit YAML.
-5. **AI & agents**: launch from the toolbar; configure in **Preferences → AI / External Tools**.
+5. **Work side by side**: **⌘\** (Ctrl+\) splits the current group, **⌘W** (Ctrl+W) closes the current tab in the desktop app, and right-clicking a tab offers **Open in new window**.
+6. **AI & agents**: launch from the toolbar; configure in **Preferences → AI / External Tools**.
 
 ## Connect AI agents (MCP)
 
@@ -224,7 +231,7 @@ All tools act on the **currently selected context**. Run the bridge standalone w
 ## Architecture
 
 - **Backend** (`server.js`): Express + `@kubernetes/client-node`; REST API, a `/ws/exec` WebSocket for shells, short-TTL caches, and `kubectl`/`helm` fallbacks. In production it also serves the built UI.
-- **Frontend** (`client/`): React + Vite; same-origin `/api` + `/ws/exec`, xterm.js terminal, ⌘K palette, token-driven theming.
+- **Frontend** (`client/`): React + Vite; same-origin `/api` + `/ws/exec`, a workspace of tabs and split groups (`lib/workspace.js`), xterm.js terminal, ⌘K palette, token-driven theming.
 - **Cloud** (`aws-eks.js`, `azure-aks.js`, `gke.js` and the `*-token.js` helpers): CLI-free EKS/AKS/GKE discovery, kubeconfig merge, and native runtime auth via bundled token helpers.
 - **Security** (`trivy-scan.js`): reads Trivy Operator reports or runs a bundled Trivy binary.
 - **Desktop** (`electron/`): Electron shell that runs the backend as a utility process and self-updates via `electron-updater`. Released macOS builds are **Developer ID–signed and notarized** by the [`Build & Release`](.github/workflows/release.yml) workflow (`after-pack.cjs` ad-hoc-signs local dev builds); all three OSes are published on a `v*.*.*` tag.
@@ -233,6 +240,7 @@ All tools act on the **currently selected context**. Run the bridge standalone w
 
 - **"No kubeconfig loaded"**: ensure `~/.kube/config` exists or set `KUBECONFIG`.
 - **Metrics show a dash instead of a value**: the cluster needs **metrics-server** installed.
+- **Node Disk meter is empty**: disk usage comes from Prometheus (node-exporter). CPU and memory fall back to metrics-server, disk doesn't.
 - **Costs show no provider**: follow the OpenCost Collector install command in Costs, or connect an existing OpenCost/Kubecost Service. The recommended Collector setup needs a default StorageClass for its initial 1 GiB, 30-day history volume (increase it for larger clusters); the kube identity needs permission to list Services and proxy requests to the cost provider Service.
 - **Helm view empty**: releases are read from the cluster's Helm release Secrets, so your kube identity needs permission to list Secrets.
 - **Can't install charts**: the desktop app uses its bundled `helm`; the Docker image and source builds use `helm` from your `PATH` (run `npm run fetch:helm` to get the bundled one locally). Either way it needs to reach the cluster. Chart search works without it.
