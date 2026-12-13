@@ -34,7 +34,7 @@ jobs:
         include:
           - os: ubuntu-latest
             name: Linux
-          - os: macos-14
+          - os: macos-15
             name: macOS (arm64)
     steps:
       - name: Checkout

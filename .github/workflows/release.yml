@@ -38,8 +38,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-14 is Apple Silicon, so the arm64 .dmg builds natively.
-          - os: macos-14
+          # macos-15 is Apple Silicon, so the arm64 .dmg builds natively.
+          - os: macos-15
             name: macOS (arm64)
             artifact: mac
           - os: windows-latest
