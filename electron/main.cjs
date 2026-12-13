@@ -275,12 +275,25 @@ function saveTabWindows() {
   }, 300);
 }
 
-function createTabWindow({ wid, hash, at, bounds }) {
+// Where a tab window opened from a menu goes: down and right of the window it
+// came from, stepping past any window already there, so new windows never
+// stack exactly on top of each other.
+function cascadeFrom(source) {
+  if (!source || source.isDestroyed()) return null;
+  const taken = new Set(BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => { const b = w.getBounds(); return `${b.x},${b.y}`; }));
+  const b = source.getBounds();
+  let pos = { x: b.x + 32, y: b.y + 32 };
+  for (let i = 0; i < 20 && taken.has(`${pos.x},${pos.y}`); i++) pos = { x: pos.x + 32, y: pos.y + 32 };
+  return pos;
+}
+
+function createTabWindow({ wid, hash, at, bounds, near }) {
   if (!/^[\w-]{1,64}$/.test(String(wid || ''))) return null;
   const { screen } = require('electron');
   const size = { width: bounds?.width || 1100, height: bounds?.height || 760 };
   let pos = bounds && Number.isFinite(bounds.x) ? { x: bounds.x, y: bounds.y } : null;
   if (!pos && at && Number.isFinite(at.x)) pos = { x: Math.round(at.x - 120), y: Math.round(at.y - 20) };
+  if (!pos) pos = cascadeFrom(near);
   // Keep the window on a display that exists (a monitor may be gone since).
   if (pos) {
     const area = screen.getDisplayMatching({ ...pos, ...size }).workArea;
@@ -316,7 +329,7 @@ ipcMain.on('tabwin:open', (event, payload = {}) => {
   const hash = String(payload.hash || '');
   if (!/^tabwin=/.test(hash) || hash.length > 8192) return;
   const at = payload.at && Number.isFinite(payload.at.x) && Number.isFinite(payload.at.y) ? payload.at : null;
-  createTabWindow({ wid: payload.wid, hash, at });
+  createTabWindow({ wid: payload.wid, hash, at, near: BrowserWindow.fromWebContents(event.sender) });
 });
 
 // Window → Cascade Windows: stack every app window over the screen you're on.
