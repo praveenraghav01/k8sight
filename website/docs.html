@@ -1036,6 +1036,20 @@ export GOOGLE_CLIENT_SECRET='GOCSPX-...'</code></pre>
       <h2>Release notes</h2>
       <div class="tagline">What's new in each version. Installers for every release are on the <a href="https://github.com/praveenraghav01/k8sight/releases" target="_blank" rel="noopener">Releases</a> page.</div>
 
+      <h3>v1.8.1 <span class="rel-date">Dec 18, 2026</span>: Security fixes</h3>
+      <p>A security release. Please update. It fixes a critical authentication bypass in the local API and several related issues, all reported privately by @Asynchronously. Details are in the <a href="https://github.com/praveenraghav01/k8sight/security/advisories/GHSA-7qph-xh7r-55r9" target="_blank" rel="noopener">GHSA-7qph-xh7r-55r9</a> advisory.</p>
+      <ul>
+        <li><strong>Authentication bypass (critical)</strong>: a request that changed the case of the API path (for example <code>/API/&hellip;</code>) skipped the token check, so anything that could reach the backend port could use the full API without a token. Routes now match case-sensitively, and the token, MCP and redaction checks ignore case.</li>
+        <li><strong>kubectl argument injection</strong>: values in API URLs that kubectl would read as flags (such as <code>--kubeconfig=&hellip;</code>) or as lists of types are now rejected. Before, an MCP client could reach this even with write access off.</li>
+        <li><strong>Custom resources redacted for MCP</strong>: custom resource YAML was returned to MCP clients without redaction, including Secrets.</li>
+        <li><strong>Agent terminal</strong>: Ask / Summarize prompts built from cluster text (Flux, Flagger, Argo CD) are no longer typed into the shell, so control characters in an event or condition message can't run commands.</li>
+        <li><strong>More credentials redacted for MCP</strong>: secret-looking env values in workloads, and <code>name: DB_PASSWORD, value: &hellip;</code> pairs in Helm values, are now masked.</li>
+        <li><strong>Custom kubeconfig fix</strong>: loading a kubeconfig file now makes kubectl and helm use it. Before, they used the default kubeconfig, so a context with the same name there could point apply, delete or drain at a different cluster.</li>
+      </ul>
+      <p>The app offers 1.8.1 on its next launch if auto-update is on. <strong>If you turned off auto-update or skipped an update, install 1.8.1 by hand.</strong> Versions before 1.7.1 have no API token at all.</p>
+      <p>Thanks to @Asynchronously for finding and responsibly reporting these issues.</p>
+      <p><a href="https://github.com/praveenraghav01/k8sight/releases/tag/v1.8.1" target="_blank" rel="noopener">Release on GitHub &#8599;</a></p>
+
       <h3>v1.8.0 <span class="rel-date">Dec 13, 2026</span>: Split screen &amp; tabs in windows</h3>
       <p>Work on more than one thing at once. Split the window into side-by-side groups of tabs, or move a tab into its own window. Nodes show live usage, and details, drawers and log panels can sit on the right or at the bottom.</p>
       <ul>
