@@ -6,6 +6,7 @@ import Icon from './Icons';
 import Loader from './Loader';
 import HelmChartSearch from './HelmChartSearch';
 import ResizableBottomPanel from './ResizableBottomPanel';
+import SearchBox, { matchesQuery } from './SearchBox';
 
 const formatAge = (dateStr) => {
   if (!dateStr) return '-';
@@ -19,7 +20,12 @@ const formatAge = (dateStr) => {
   return `${Math.floor(seconds / 86400)}d`;
 };
 
-export default function Helm({ refreshSignal = 0 }) {
+// `query` / `onQueryChange` come from the tab, so global search can open
+// Helm already filtered to a release.
+export default function Helm({ refreshSignal = 0, query: controlledQuery, onQueryChange }) {
+  const [localQuery, setLocalQuery] = useState('');
+  const query = controlledQuery ?? localQuery;
+  const setQuery = onQueryChange || setLocalQuery;
   const [releases, setReleases] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -105,6 +111,8 @@ export default function Helm({ refreshSignal = 0 }) {
     }
   };
 
+  const shownReleases = releases.filter((r) => matchesQuery(query, r.name, r.namespace, r.chart, r.status));
+
   return (
     <div className="resource-viewer">
       <div className="resource-header">
@@ -113,9 +121,10 @@ export default function Helm({ refreshSignal = 0 }) {
             <Icon name="helm" size={18} />
             Helm Releases
           </h3>
-          <span className="resource-count">{releases.length} items</span>
+          <span className="resource-count">{query ? `${shownReleases.length} of ${releases.length}` : releases.length} items</span>
         </div>
         <div className="resource-controls">
+          <SearchBox value={query} onChange={setQuery} placeholder="Search releases…" />
           <button className="resource-btn primary" onClick={() => setShowSearch(true)}>
             <Icon name="plus" size={15} /> Install chart
           </button>
@@ -144,6 +153,8 @@ export default function Helm({ refreshSignal = 0 }) {
           <div className="loading-indicator" style={{ color: '#ff6b6b' }}>{error}</div>
         ) : releases.length === 0 ? (
           <div className="loading-indicator">No helm releases found</div>
+        ) : shownReleases.length === 0 ? (
+          <div className="loading-indicator">No releases match “{query}”</div>
         ) : (
           <table className="resource-table">
             <thead>
@@ -158,7 +169,7 @@ export default function Helm({ refreshSignal = 0 }) {
               </tr>
             </thead>
             <tbody>
-              {releases.map((release, idx) => (
+              {shownReleases.map((release, idx) => (
                 <tr
                   key={`${release.namespace}-${release.name}-${idx}`}
                   className={`resource-table-row ${selectedRelease?.name === release.name && selectedRelease?.namespace === release.namespace ? 'active' : ''}`}

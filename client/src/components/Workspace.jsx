@@ -42,7 +42,7 @@ function TabPane({ tab, visible, focused, pageKeyFor, renderTab, refreshTick, co
   }, [pageKey, visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="ws-pane" hidden={!visible} style={{ gridColumn: column, gridRow: 2 }} onMouseDownCapture={onFocus}>
+    <div className="ws-pane" hidden={!visible} data-focused={visible && focused ? 'true' : undefined} style={{ gridColumn: column, gridRow: 2 }} onMouseDownCapture={onFocus}>
       {visited.map((pk) => (
         <CachedPage key={`${contextKey}|${pk}`} active={pk === pageKey}>
           {renderTab(tab, pk, {

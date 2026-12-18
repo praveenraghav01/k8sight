@@ -3,6 +3,7 @@ import axios from 'axios';
 import hljs from 'highlight.js';
 import 'highlight.js/styles/atom-one-dark.css';
 import Icon from './Icons';
+import SearchBox, { matchesQuery, NoMatchRow } from './SearchBox';
 import Loader from './Loader';
 
 const formatAge = (createdAt) => {
@@ -74,6 +75,8 @@ function InstanceView({ sel, onSelect, refreshSignal = 0 }) {
 
 function KindView({ sel, onSelect, refreshSignal = 0 }) {
   const [items, setItems] = useState([]);
+  const [query, setQuery] = useState('');
+  const shown = items.filter((it) => matchesQuery(query, it.name, it.namespace));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -101,9 +104,10 @@ function KindView({ sel, onSelect, refreshSignal = 0 }) {
           <div className="cr-detail-meta">
             <span className="drawer-dim">{sel.group}/{sel.version}</span>
             <span className="drawer-chip">{sel.scope}</span>
-            <span className="resource-count">{items.length} instances</span>
+            <span className="resource-count">{query ? `${shown.length} of ${items.length}` : items.length} instances</span>
           </div>
         </div>
+        <SearchBox value={query} onChange={setQuery} placeholder={`Search ${sel.kind}…`} />
         {onSelect && (
           <button className="cr-detail-close" title="Close" onClick={() => onSelect(null)}>
             <Icon name="close" size={17} />
@@ -121,7 +125,8 @@ function KindView({ sel, onSelect, refreshSignal = 0 }) {
               <tr><th>Name</th><th>Namespace</th><th>Age</th></tr>
             </thead>
             <tbody>
-              {items.map((it, i) => (
+              {shown.length === 0 && <NoMatchRow query={query} cols={3} />}
+              {shown.map((it, i) => (
                 <tr
                   key={`${it.namespace}/${it.name}-${i}`}
                   className="resource-table-row"

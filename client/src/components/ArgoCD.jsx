@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import axios from 'axios';
 import Icon from './Icons';
 import Loader from './Loader';
+import SearchBox, { matchesQuery, NoMatchRow } from './SearchBox';
 import ContextMenu from './ContextMenu';
 import { useToast } from './Toast';
 import { askLabel } from '../aiConfig';
@@ -36,6 +37,14 @@ export default function ArgoCD({ refreshSignal = 0, view, onViewChange }) {
   // Keep the internal view and the sidebar sub-menu in sync in both directions.
   const selectTab = useCallback((t) => { setTab(t); onViewChange?.(t); }, [onViewChange]);
   useEffect(() => { if (view && view !== tab) setTab(view); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One filter for the ApplicationSets / Projects / Repositories / Clusters lists.
+  const [listQuery, setListQuery] = useState('');
+  // A sub-list filtered by the search, or a single "nothing matches" row.
+  const filterRows = (list, cols, test, render) => {
+    const shown = list.filter(test);
+    return shown.length ? shown.map(render) : <NoMatchRow query={listQuery} cols={cols} />;
+  };
+  useEffect(() => { setListQuery(''); }, [tab]);
   const [apps, setApps] = useState([]);
   const [projects, setProjects] = useState([]);
   const [appSets, setAppSets] = useState([]);
@@ -370,7 +379,7 @@ export default function ArgoCD({ refreshSignal = 0, view, onViewChange }) {
                   <div><span className="resource-count">{filtered.length}{filtered.length !== apps.length ? ` of ${apps.length}` : ''} applications</span></div>
                   <div className="resource-controls">
                     <div className="search-box">
-                      <input className="search-input" placeholder="Search applications…" value={search} onChange={(e) => setSearch(e.target.value)} />
+                      <input data-view-search className="search-input" placeholder="Search applications…" value={search} onChange={(e) => setSearch(e.target.value)} />
                       <span className="search-icon"><Icon name="search" size={15} /></span>
                     </div>
                   </div>
@@ -457,6 +466,16 @@ export default function ArgoCD({ refreshSignal = 0, view, onViewChange }) {
               </div>
             )}
 
+            {['appsets', 'projects', 'repositories', 'clusters'].includes(tab) && (
+              <div className="list-toolbar">
+                <SearchBox
+                  value={listQuery}
+                  onChange={setListQuery}
+                  placeholder={`Search ${{ appsets: 'ApplicationSets', projects: 'projects', repositories: 'repositories', clusters: 'clusters' }[tab]}…`}
+                />
+              </div>
+            )}
+
             {tab === 'appsets' && (
               <div className="resource-table-wrapper">
                 {!appSetsAvailable ? <div className="loading-indicator">The ApplicationSet controller isn't installed on this cluster.</div>
@@ -464,7 +483,7 @@ export default function ArgoCD({ refreshSignal = 0, view, onViewChange }) {
                     <table className="resource-table">
                       <thead><tr><th>Name</th><th>Namespace</th><th>Generators</th><th>Project</th><th>Dest. Namespace</th><th>Age</th></tr></thead>
                       <tbody>
-                        {appSets.map((s) => (
+                        {filterRows(appSets, 6, (s) => matchesQuery(listQuery, s.name, s.namespace, s.project, s.destinationNamespace), (s) => (
                           <tr key={`${s.namespace}/${s.name}`} className="resource-table-row">
                             <td><span className="resource-name-cell">{s.name}</span></td>
                             <td>{s.namespace}</td>
@@ -486,7 +505,7 @@ export default function ArgoCD({ refreshSignal = 0, view, onViewChange }) {
                   <table className="resource-table">
                     <thead><tr><th>Name</th><th>Description</th><th>Source Repos</th><th>Destinations</th><th>Roles</th><th>Age</th></tr></thead>
                     <tbody>
-                      {projects.map((p) => (
+                      {filterRows(projects, 6, (p) => matchesQuery(listQuery, p.name, p.description, ...p.sourceRepos), (p) => (
                         <tr key={p.name} className="resource-table-row">
                           <td><span className="resource-name-cell">{p.name}</span></td>
                           <td>{p.description || '-'}</td>
@@ -508,7 +527,7 @@ export default function ArgoCD({ refreshSignal = 0, view, onViewChange }) {
                   <table className="resource-table">
                     <thead><tr><th>Repository</th><th>Type</th><th>Applications</th><th>Source</th></tr></thead>
                     <tbody>
-                      {repositories.map((r, i) => (
+                      {filterRows(repositories, 4, (r) => matchesQuery(listQuery, r.url, r.type), (r, i) => (
                         <tr key={i} className="resource-table-row">
                           <td><a className="xlink" href={r.url.startsWith('http') ? r.url : `https://${r.url}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{r.url}</a></td>
                           <td><span className="argo-badge muted">{r.type}</span></td>
@@ -528,7 +547,7 @@ export default function ArgoCD({ refreshSignal = 0, view, onViewChange }) {
                   <table className="resource-table">
                     <thead><tr><th>Name</th><th>Server</th></tr></thead>
                     <tbody>
-                      {clusters.map((c, i) => (
+                      {filterRows(clusters, 2, (c) => matchesQuery(listQuery, c.name || 'in-cluster', c.server), (c, i) => (
                         <tr key={i} className="resource-table-row">
                           <td><span className="resource-name-cell">{c.name || '(in-cluster)'}</span></td>
                           <td style={{ fontFamily: 'var(--mono)', fontSize: '11.5px' }}>{c.server}</td>

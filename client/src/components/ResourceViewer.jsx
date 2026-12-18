@@ -583,7 +583,7 @@ export default function ResourceViewer({
             onChange={(next) => onNamespaceChange && onNamespaceChange(next)}
           />
           <div className="search-box">
-            <input
+            <input data-view-search
               type="text"
               placeholder={`Search ${RESOURCE_LABELS[resourceType]?.label || ''}...`}
               value={searchQuery}
@@ -600,6 +600,7 @@ export default function ResourceViewer({
           <Events
             active={active && resourceType === 'events'}
             namespace={namespace}
+            search={resourceType === 'events' ? searchQuery : ''}
             refreshSignal={resourceType === 'events' ? refreshSignal : 0}
           />
         </div>

@@ -101,7 +101,7 @@ export default function AccessControl({ onNavigate, refreshSignal = 0 }) {
         </div>
         <div className="resource-controls">
           <div className="search-box">
-            <input type="text" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} className="search-input" />
+            <input data-view-search type="text" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} className="search-input" />
             <span className="search-icon"><Icon name="search" size={15} /></span>
           </div>
         </div>

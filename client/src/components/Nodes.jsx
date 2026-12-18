@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import axios from 'axios';
 import Icon from './Icons';
+import SearchBox, { matchesQuery, NoMatchRow } from './SearchBox';
 import MetricsChart from './MetricsChart';
 import MetricHistoryControls from './MetricHistoryControls';
 import ContextMenu from './ContextMenu';
@@ -339,16 +340,21 @@ export default function Nodes({ active = true, focusNode, onFocusHandled, onNavi
     return previous.dir === 'asc' ? { col: column, dir: 'desc' } : null;
   });
 
+  const [query, setQuery] = useState('');
+  const shownNodes = useMemo(
+    () => nodes.filter((n) => matchesQuery(query, n.name, n.roles, n.version, n.internalIp, n.status, n.serverType)),
+    [nodes, query],
+  );
   const sortedNodes = useMemo(() => {
-    if (!sort) return nodes;
+    if (!sort) return shownNodes;
     const direction = sort.dir === 'asc' ? 1 : -1;
-    return [...nodes].sort((a, b) => {
+    return [...shownNodes].sort((a, b) => {
       const va = sortValue(a, sort.col);
       const vb = sortValue(b, sort.col);
       if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * direction;
       return String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' }) * direction;
     });
-  }, [nodes, sort, nodeMetrics]);
+  }, [shownNodes, sort, nodeMetrics]);
   const selectedNodeLabels = Object.entries(selectedNode?.labels || {}).sort(([a], [b]) => a.localeCompare(b));
   const selectedNodeTaints = selectedNode?.taintList || [];
 
@@ -380,9 +386,11 @@ export default function Nodes({ active = true, focusNode, onFocusHandled, onNavi
             <Icon name="nodes" size={18} />
             Nodes
           </h3>
-          <span className="resource-count">{nodes.length} items</span>
+          <span className="resource-count">{query ? `${shownNodes.length} of ${nodes.length}` : nodes.length} items</span>
         </div>
-        <div className="resource-controls" />
+        <div className="resource-controls">
+          <SearchBox value={query} onChange={setQuery} placeholder="Search nodes…" />
+        </div>
       </div>
 
       <div className="resource-table-wrapper">
@@ -415,6 +423,7 @@ export default function Nodes({ active = true, focusNode, onFocusHandled, onNavi
               </tr>
             </thead>
             <tbody>
+              {sortedNodes.length === 0 && <NoMatchRow query={query} cols={12} />}
               {sortedNodes.map((node, idx) => (
                 <tr
                   key={`${node.name}-${idx}`}

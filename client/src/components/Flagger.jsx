@@ -299,7 +299,7 @@ function FlaggerList({ kindKey, resources, total, q, setQ, ns, setNs, namespaces
       <div className="resource-header argo-sub-header">
         <div className="search-box">
           <span className="search-icon"><Icon name="search" size={15} /></span>
-          <input className="search-input" placeholder={`Search ${label}…`} value={q} onChange={(e) => setQ(e.target.value)} />
+          <input data-view-search className="search-input" placeholder={`Search ${label}…`} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <select className="flux-ns-select" value={ns} onChange={(e) => setNs(e.target.value)}>
           <option value="all">All namespaces</option>

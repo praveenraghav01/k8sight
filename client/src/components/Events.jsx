@@ -2,8 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import Icon from './Icons';
 import Loader from './Loader';
+import { matchesQuery } from './SearchBox';
 
-export default function Events({ active = true, namespace = 'all', refreshSignal = 0 }) {
+export default function Events({ active = true, namespace = 'all', refreshSignal = 0, search = '' }) {
   const [eventSnapshots, setEventSnapshots] = useState({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -75,7 +76,7 @@ export default function Events({ active = true, namespace = 'all', refreshSignal
               </tr>
             </thead>
             <tbody>
-              {events.map((event, idx) => (
+              {events.filter((e) => matchesQuery(search, e.message, e.reason, e.involvedObject, e.namespace, e.type)).map((event, idx) => (
                 <tr key={idx} className={`event-row event-${event.type.toLowerCase()}`}>
                   <td className="event-message">{event.message}</td>
                   <td className="event-namespace">{event.namespace}</td>
